@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>校园管理系统</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; background: #f5f7fb; color: #222; }
+    header { background: #1f5fbf; color: white; padding: 14px 20px; display:flex; justify-content:space-between; align-items:center; }
+    main { max-width: 1080px; margin: 20px auto; padding: 0 12px; }
+    .card { background: white; border-radius: 8px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+    .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; }
+    .stat { background:#f0f5ff; border-radius:6px; padding:12px; }
+    input, select, button, textarea { padding: 8px; border:1px solid #ccc; border-radius: 6px; }
+    button { background:#1f5fbf; color:white; border:none; cursor:pointer; }
+    button.secondary { background:#666; }
+    table { width:100%; border-collapse: collapse; }
+    th, td { border-bottom:1px solid #eee; padding:8px; text-align:left; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    .hidden { display:none; }
+    .err { color:#b00020; }
+    .ok { color:#067d17; }
+    .tabs button { background:#eee; color:#222; }
+    .tabs button.active { background:#1f5fbf; color:#fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>校园管理系统</strong>
+    <div>
+      <span id="userInfo"></span>
+      <button id="logoutBtn" class="secondary hidden">退出</button>
+    </div>
+  </header>
+  <main>
+    <section id="loginCard" class="card">
+      <h2>登录</h2>
+      <div class="row">
+        <input id="username" placeholder="用户名" value="admin" />
+        <input id="password" type="password" placeholder="密码" value="admin123" />
+        <button id="loginBtn">登录</button>
+      </div>
+      <p class="err" id="loginErr"></p>
+    </section>
+
+    <section id="appCard" class="hidden">
+      <div class="tabs row card">
+        <button data-tab="dashboard" class="active">Dashboard</button>
+        <button data-tab="admin">管理员</button>
+        <button data-tab="teacher">教师</button>
+        <button data-tab="student">学生</button>
+        <button data-tab="profile">个人信息</button>
+      </div>
+
+      <div id="dashboard" class="card tab-content">
+        <h3>管理员 Dashboard</h3>
+        <div class="grid" id="stats"></div>
+      </div>
+
+      <div id="admin" class="card tab-content hidden">
+        <h3>管理员快速操作</h3>
+        <p>完整 CRUD API 可通过下方快速测试区调用。</p>
+        <div class="row">
+          <button id="loadTeachers">查看教师</button>
+          <button id="loadStudents">查看学生</button>
+          <button id="loadCourses">查看课程</button>
+          <button id="loadClasses">查看开课</button>
+        </div>
+      </div>
+
+      <div id="teacher" class="card tab-content hidden">
+        <h3>教师功能</h3>
+        <div class="row">
+          <button id="myClassesBtn">查看我授课</button>
+          <input id="classIdForStudents" placeholder="class_id" />
+          <button id="viewStudentsBtn">查看班级学生</button>
+          <input id="enrollmentIdForGrade" placeholder="enrollment_id" />
+          <input id="scoreForGrade" placeholder="score" />
+          <button id="gradeBtn">录入/修改成绩</button>
+        </div>
+      </div>
+
+      <div id="student" class="card tab-content hidden">
+        <h3>学生功能</h3>
+        <div class="row">
+          <input id="classIdForEnroll" placeholder="class_id" />
+          <button id="enrollBtn">选课</button>
+          <input id="enrollmentIdForDrop" placeholder="enrollment_id" />
+          <button id="dropBtn">退课</button>
+          <button id="timetableBtn">课表</button>
+          <button id="gradesBtn">成绩</button>
+        </div>
+      </div>
+
+      <div id="profile" class="card tab-content hidden">
+        <h3>个人信息</h3>
+        <div class="row">
+          <input id="profileName" placeholder="姓名" />
+          <input id="profileEmail" placeholder="邮箱" />
+          <button id="saveProfile">保存</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>响应输出</h3>
+        <pre id="output" style="white-space:pre-wrap;max-height:380px;overflow:auto;background:#111;color:#0f0;padding:12px;border-radius:8px;"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const out = document.getElementById('output');
+    const loginCard = document.getElementById('loginCard');
+    const appCard = document.getElementById('appCard');
+    const userInfo = document.getElementById('userInfo');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const loginErr = document.getElementById('loginErr');
+    let token = localStorage.getItem('token') || '';
+    let currentUser = JSON.parse(localStorage.getItem('user') || 'null');
+
+    function setOutput(data) {
+      out.textContent = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    }
+
+    async function api(path, options={}) {
+      const headers = { 'Content-Type':'application/json', ...(options.headers||{}) };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch('/api' + path, { ...options, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw data;
+      return data;
+    }
+
+    async function refreshProfile() {
+      if (!token) return;
+      try {
+        const profile = await api('/profile');
+        currentUser = profile;
+        localStorage.setItem('user', JSON.stringify(profile));
+        userInfo.textContent = `${profile.name} (${profile.role})`;
+        document.getElementById('profileName').value = profile.name || '';
+        document.getElementById('profileEmail').value = profile.email || '';
+      } catch (e) { setOutput(e); }
+    }
+
+    function updateAuthUi() {
+      if (token) {
+        loginCard.classList.add('hidden');
+        appCard.classList.remove('hidden');
+        logoutBtn.classList.remove('hidden');
+        refreshProfile();
+      } else {
+        loginCard.classList.remove('hidden');
+        appCard.classList.add('hidden');
+        logoutBtn.classList.add('hidden');
+        userInfo.textContent = '';
+      }
+    }
+
+    document.getElementById('loginBtn').onclick = async () => {
+      loginErr.textContent = '';
+      try {
+        const data = await api('/auth/login', {
+          method:'POST',
+          body: JSON.stringify({ username: username.value, password: password.value })
+        });
+        token = data.token;
+        currentUser = data.user;
+        localStorage.setItem('token', token);
+        localStorage.setItem('user', JSON.stringify(currentUser));
+        updateAuthUi();
+        setOutput(data);
+        try {
+          const stats = await api('/dashboard');
+          renderStats(stats);
+        } catch {}
+      } catch (e) {
+        loginErr.textContent = e.error || '登录失败';
+      }
+    };
+
+    logoutBtn.onclick = () => {
+      token = '';
+      currentUser = null;
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      updateAuthUi();
+    };
+
+    function renderStats(stats) {
+      const el = document.getElementById('stats');
+      el.innerHTML = Object.entries(stats).map(([k,v]) => `<div class="stat"><div>${k}</div><strong>${v}</strong></div>`).join('');
+    }
+
+    document.querySelectorAll('[data-tab]').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('[data-tab]').forEach(x => x.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        document.getElementById(tab).classList.remove('hidden');
+      };
+    });
+
+    loadTeachers.onclick = () => api('/teachers').then(setOutput).catch(setOutput);
+    loadStudents.onclick = () => api('/students').then(setOutput).catch(setOutput);
+    loadCourses.onclick = () => api('/courses').then(setOutput).catch(setOutput);
+    loadClasses.onclick = () => api('/classes').then(setOutput).catch(setOutput);
+
+    myClassesBtn.onclick = () => api('/teacher/classes').then(setOutput).catch(setOutput);
+    viewStudentsBtn.onclick = () => api(`/teacher/classes/${classIdForStudents.value}/students`).then(setOutput).catch(setOutput);
+    gradeBtn.onclick = () => api('/grades', { method:'POST', body: JSON.stringify({ enrollment_id: Number(enrollmentIdForGrade.value), score: Number(scoreForGrade.value) }) }).then(setOutput).catch(setOutput);
+
+    enrollBtn.onclick = () => api('/enrollments', { method:'POST', body: JSON.stringify({ class_id: Number(classIdForEnroll.value) }) }).then(setOutput).catch(setOutput);
+    dropBtn.onclick = () => api(`/enrollments/${Number(enrollmentIdForDrop.value)}`, { method:'DELETE' }).then(setOutput).catch(setOutput);
+    timetableBtn.onclick = () => api('/timetable').then(setOutput).catch(setOutput);
+    gradesBtn.onclick = () => api('/grades').then(setOutput).catch(setOutput);
+    saveProfile.onclick = () => api('/profile', { method:'PUT', body: JSON.stringify({ name: profileName.value, email: profileEmail.value }) }).then(setOutput).catch(setOutput);
+
+    updateAuthUi();
+  </script>
+</body>
+</html>
